@@ -14,7 +14,7 @@ define Package/mifi-uz801
   TITLE:=Interface, LEDs e registro de sinal do modem UZ801 V3.0
   URL:=https://github.com/xToshiro/mifi-uz801-openwrt
   PKGARCH:=all
-  DEPENDS:=+luci-theme-bootstrap +msm89xx-scripts +ucode +ucode-mod-fs
+  DEPENDS:=+luci-theme-bootstrap +msm89xx-scripts +ucode +ucode-mod-fs +lua +luci-lib-nixio
 endef
 
 define Build/Prepare
@@ -27,7 +27,7 @@ define Package/mifi-uz801/install
 	$(CP) ./raiz/. $(1)/
 	find $(1) -type d -exec chmod 755 {} +
 	find $(1) -type f -exec chmod 644 {} +
-	chmod 755 $(1)/usr/sbin/* $(1)/etc/init.d/* $(1)/etc/uci-defaults/*
+	chmod 755 $(1)/usr/sbin/* $(1)/usr/libexec/* $(1)/etc/init.d/* $(1)/etc/uci-defaults/*
 	$(SED) 's/@VERSAO@/$(PKG_VERSION)/' $(1)/www/luci-static/resources/view/mifi/sobre.js
 endef
 

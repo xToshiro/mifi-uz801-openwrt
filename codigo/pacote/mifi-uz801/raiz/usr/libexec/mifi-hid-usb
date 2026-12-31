@@ -1,0 +1,63 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Teclado e mouse da porta USB do modem.
+#   funcoes antes|depois  chamado pelo usb-gadget enquanto monta a porta, antes e depois da rede:
+#                         eles ja nascem com ela, e o computador os reconhece sozinho
+#   on, off               devolve ou tira com o modem ligado; ao reiniciar, voltam
+# Em /etc/config/usbgadget, secao 'hid': enabled 0 para nunca aparecerem; bios 1 para telas UEFI.
+G=/sys/kernel/config/usb_gadget/$(uci -q get usbgadget.usb.gadget_name || echo g1); C=$G/configs/c.1
+FORA=/var/run/mifi-hid.fora
+# O UEFI so procura teclado nas partes se a classe do aparelho for 0, mas o Windows pede EF/02/01
+# para achar a rede. Por isso bios=1 e opcional; com ele, teclado e mouse tambem vem primeiro.
+bios() { [ "$(uci -q get usbgadget.hid.bios)" = 1 ]; }
+
+cria() { # nome protocolo tamanho descritor
+	local f=$G/functions/hid.$1 t=/var/run/mifi-hid.$1.$$ r
+	# O descritor tem de ir em uma escrita so. Chamado por um servico do procd (libsetlbf), o printf
+	# escreve byte a byte e so o ultimo ficaria: por isso passa por um arquivo.
+	mkdir $f && echo "$2" > $f/protocol && echo 1 > $f/subclass && echo "$3" > $f/report_length &&
+		printf "$4" > $t && cat $t > $f/report_desc && ln -s $f $C/
+	r=$?; rm -f $t; return $r
+}
+# O descritor nao pode ter 64 bytes exatos: o controlador USB trava nesse tamanho (dai o item repetido).
+cria_dois() {
+	cria kbd 1 8 '\x05\x01\x09\x06\xa1\x01\x05\x07\x19\xe0\x29\xe7\x15\x00\x25\x01\x75\x01\x95\x08\x81\x02\x95\x01\x75\x08\x81\x03\x95\x05\x75\x01\x05\x08\x19\x01\x29\x05\x91\x02\x95\x01\x75\x03\x91\x03\x95\x06\x75\x08\x15\x00\x15\x00\x26\xff\x00\x05\x07\x19\x00\x29\xff\x81\x00\xc0' &&
+	cria mouse 2 4 '\x05\x01\x09\x02\xa1\x01\x09\x01\xa1\x00\x05\x09\x19\x01\x29\x03\x15\x00\x25\x01\x95\x03\x75\x01\x81\x02\x95\x01\x75\x05\x81\x03\x05\x01\x09\x30\x09\x31\x09\x38\x15\x81\x25\x7f\x75\x08\x95\x03\x81\x06\xc0\xc0' || return 1
+	! bios || classe 0 0 0
+}
+classe() { echo "$1" > $G/bDeviceClass; echo "$2" > $G/bDeviceSubClass; echo "$3" > $G/bDeviceProtocol; }
+tira() {
+	classe 0xEF 0x02 0x01
+	rm -f $C/hid.kbd $C/hid.mouse
+	rmdir $G/functions/hid.kbd $G/functions/hid.mouse 2>/dev/null
+}
+
+case "$1" in
+funcoes)   # um erro aqui nao pode derrubar a porta USB: segue sem eles
+	[ "$(uci -q get usbgadget.hid.enabled)" != 0 ] && [ ! -e $FORA ] || exit 0
+	vez=depois; ! bios || vez=antes
+	[ "$2" = $vez ] || exit 0
+	if cria_dois 2>/dev/null; then echo "+HID"; else tira; logger -t mifi-hid "nao consegui criar o teclado e o mouse"; fi
+	exit 0 ;;
+on) rm -f $FORA; [ ! -d $G/functions/hid.kbd ] || exit 0 ;;
+off) : > $FORA; [ -d $G/functions/hid.kbd ] || exit 0 ;;
+*) exit 2 ;;
+esac
+
+U=$(cat $G/UDC); [ -n "$U" ] || U=$(ls /sys/class/udc | head -n 1)
+[ -n "$U" ] || exit 1
+echo "" > $G/UDC
+r=0
+if [ "$1" = off ]; then tira
+else
+	resto=
+	! bios || for l in $C/rndis.* $C/acm.* $C/ecm.* $C/ncm.* $C/mass_storage.*; do
+		[ ! -L "$l" ] || { resto="$resto ${l##*/}"; rm -f "$l"; }
+	done
+	cria_dois || { tira; r=1; }
+	for l in $resto; do ln -s $G/functions/$l $C/; done
+fi
+echo "$U" > $G/UDC || r=1
+i=0   # so para avisar quando terminou; nao depende do computador
+while [ $i -lt 5 ] && [ "$(cat /sys/class/udc/$U/state)" != configured ]; do sleep 1; i=$((i+1)); done
+exit $r

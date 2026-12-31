@@ -1,0 +1,361 @@
+#!/usr/bin/lua
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Teclado e mouse USB comandados pela rede: protocolo MIFI-HID/1, uma linha de texto por comando.
+-- Veja docs/mifi-hid.md. So abre a porta se a chave existir.
+local nixio = require "nixio"; require "nixio.util"
+local fs = require "nixio.fs"
+local bit = nixio.bit
+local PORTA, MAX_CLIENTES, MAX_FILA = 8089, 6, 6000
+local CHAVE, CHEIA, SILENCIO, OCIOSO = "/etc/mifi/hid.key", 1000, 5, 120
+local DEV = { "/dev/hidg0", "/dev/hidg1" }
+
+local function agora() local s, u = nixio.gettimeofday(); return s + u / 1e6 end
+
+local K256 = {
+	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+	0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+	0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2 }
+local function sha256(m)
+	local M = 2^32
+	local function dois(f) return function(a, b) return f(math.floor(a / 65536), math.floor(b / 65536)) * 65536 + f(a % 65536, b % 65536) end end
+	local band, bxor = dois(bit.band), dois(bit.bxor)
+	local function des(x, n) return math.floor(x / 2^n) end
+	local function rod(x, n) return des(x, n) + (x % 2^n) * 2^(32 - n) end
+	local function be(n) return string.char(math.floor(n / 2^24) % 256, math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256) end
+	local h = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 }
+	local s = m .. "\128" .. string.rep("\0", (55 - #m) % 64) .. be(0) .. be(#m * 8)
+	for p = 1, #s, 64 do
+		local w, v = {}, {}
+		for i = 1, 16 do local a, b, c, d = s:byte(p + i * 4 - 4, p + i * 4 - 1); w[i] = a * 2^24 + b * 65536 + c * 256 + d end
+		for i = 17, 64 do
+			local a, b = w[i - 15], w[i - 2]
+			w[i] = (w[i - 16] + bxor(bxor(rod(a, 7), rod(a, 18)), des(a, 3)) + w[i - 7] + bxor(bxor(rod(b, 17), rod(b, 19)), des(b, 10))) % M
+		end
+		for i = 1, 8 do v[i] = h[i] end
+		for i = 1, 64 do
+			local a, e = v[1], v[5]
+			local t = (v[8] + bxor(bxor(rod(e, 6), rod(e, 11)), rod(e, 25)) + bxor(band(e, v[6]), band(M - 1 - e, v[7])) + K256[i] + w[i]) % M
+			local u = (bxor(bxor(rod(a, 2), rod(a, 13)), rod(a, 22)) + bxor(bxor(band(a, v[2]), band(a, v[3])), band(v[2], v[3]))) % M
+			v = { (t + u) % M, a, v[2], v[3], (v[4] + t) % M, e, v[6], v[7] }
+		end
+		for i = 1, 8 do h[i] = (h[i] + v[i]) % M end
+	end
+	local o = {}; for i = 1, 8 do o[i] = be(h[i]) end
+	return table.concat(o)
+end
+local function hmac(chave, m)
+	if #chave > 64 then chave = sha256(chave) end
+	chave = chave .. string.rep("\0", 64 - #chave)
+	local function com(x) return (chave:gsub(".", function(c) return string.char(bit.bxor(c:byte(), x)) end)) end
+	return nixio.bin.hexlify(sha256(com(0x5c) .. sha256(com(0x36) .. m)))
+end
+if arg[1] == "--hmac" then print(hmac(arg[2], arg[3])); os.exit(0) end
+
+-- ---------------------------------------------------------------- USB
+local fila, ini, fim = {}, 1, 0      -- fila unica: mantem a ordem entre teclado e mouse
+local arq, ultimo_dev, parado = {}, nil, nil
+local perda   -- avisa os clientes do que saiu da fila sem chegar ao computador
+local function esvazia()
+	local real, marcas = false, {}
+	for i = ini, fim do
+		if fila[i].d == 0 then marcas[#marcas + 1] = fila[i] elseif not fila[i].solta then real = true end
+	end
+	fila, ini, fim, parado = {}, 1, 0, nil
+	if perda then perda(real, marcas) end
+end
+local function fecha_usb() for i = 1, 2 do if arq[i] then arq[i]:close(); arq[i] = nil end end end
+local function usb_ligado() return fs.access(DEV[1]) and fs.access(DEV[2]) and true or false end
+local function abre(i)
+	if not arq[i] then arq[i] = nixio.open(DEV[i], nixio.open_flags("wronly", "nonblock")) end
+	return arq[i]
+end
+local function limita(n) return math.max(-127, math.min(127, n)) end
+local function poe(r)
+	if fim - ini >= MAX_FILA then return end
+	local u = fila[fim]
+	if fim >= ini and r.d == 2 and u.d == 2 and u.b == r.b then   -- junta movimentos seguidos
+		u.x, u.y, u.w, u.solta = u.x + r.x, u.y + r.y, u.w + r.w, u.solta and r.solta; return
+	end
+	fim = fim + 1; fila[fim] = r
+end
+local function solta_tudo()
+	poe({ d = 1, s = string.rep("\0", 8), solta = true }); poe({ d = 2, b = 0, x = 0, y = 0, w = 0, solta = true })
+end
+local function escreve()   -- manda o primeiro da fila; falso = o USB ainda nao aceita
+	local r = fila[ini]; local f = abre(r.d)
+	if not f then esvazia(); fecha_usb(); return false end
+	if ultimo_dev and ultimo_dev ~= r.d then nixio.nanosleep(0, 3000000) end
+	local s, dx, dy, dw = r.s, 0, 0, 0
+	if r.d == 2 then
+		dx, dy, dw = limita(r.x), limita(r.y), limita(r.w)
+		s = string.char(r.b, dx % 256, dy % 256, dw % 256)
+	end
+	local n, e = f:write(s)
+	if n == #s then
+		parado, ultimo_dev = nil, r.d
+		if r.d == 2 then
+			r.x, r.y, r.w = r.x - dx, r.y - dy, r.w - dw
+			if r.x ~= 0 or r.y ~= 0 or r.w ~= 0 then return true end
+		end
+		fila[ini] = nil; ini = ini + 1
+		return true
+	end
+	if e ~= nixio.const.EAGAIN then esvazia(); fecha_usb(); return false end
+	parado = parado or agora()
+	if agora() - parado > 1.5 then esvazia(); solta_tudo() end   -- computador dormindo: nao acumula teclas, so deixa tudo solto para quando acordar
+	return false
+end
+
+local mudando
+local function muda_usb(liga)
+	if mudando then return end
+	esvazia(); fecha_usb()
+	local pid = nixio.fork()
+	if pid == 0 then
+		nixio.exec("/usr/libexec/mifi-hid-usb", liga and "on" or "off"); os.exit(1)
+	end
+	mudando = pid
+end
+
+local function estado()
+	local u = "disconnected"
+	local n = fs.dir("/sys/class/udc")
+	for d in n or function() end do
+		local s = (fs.readfile("/sys/class/udc/" .. d .. "/state") or ""):gsub("%s", "")
+		u = (s == "configured" and "ready") or (s == "suspended" and "asleep") or "disconnected"
+	end
+	return string.format("STATUS enabled=%d usb=%s switching=%d", usb_ligado() and 1 or 0, u, mudando and 1 or 0)
+end
+
+-- ---------------------------------------------------------------- clientes
+local clientes = {}
+local function fecha(c)
+	c.s:close(); clientes[c] = nil
+	if c.dentro then solta_tudo() end
+end
+
+-- ---------------------------------------------------------------- comandos
+local TECLAS, MODS, BOTOES = {}, {}, { LEFT = 1, RIGHT = 2, MIDDLE = 4 }
+for i = 0, 25 do TECLAS[string.char(65 + i)] = 4 + i end
+for i = 1, 9 do TECLAS[tostring(i)] = 29 + i; TECLAS["KP" .. i] = 88 + i end
+for i = 1, 12 do TECLAS["F" .. i] = 57 + i; TECLAS["F" .. (i + 12)] = 103 + i end
+for i, n in ipairs({ "ENTER", "ESC", "BACKSPACE", "TAB", "SPACE", "MINUS", "EQUAL", "LEFTBRACKET", "RIGHTBRACKET", "BACKSLASH" }) do TECLAS[n] = 39 + i end
+for i, n in ipairs({ "SEMICOLON", "APOSTROPHE", "GRAVE", "COMMA", "DOT", "SLASH", "CAPSLOCK" }) do TECLAS[n] = 50 + i end
+for i, n in ipairs({ "PRINTSCREEN", "SCROLLLOCK", "PAUSE", "INSERT", "HOME", "PAGEUP", "DELETE", "END", "PAGEDOWN", "RIGHT", "LEFT", "DOWN", "UP",
+	"NUMLOCK", "KPSLASH", "KPASTERISK", "KPMINUS", "KPPLUS", "KPENTER" }) do TECLAS[n] = 69 + i end
+for n, v in pairs({ ["0"] = 39, KP0 = 98, KPDOT = 99, INTLBACKSLASH = 100, MENU = 101, KPCOMMA = 133, INTLRO = 135 }) do TECLAS[n] = v end
+for i, n in ipairs({ "CTRL", "SHIFT", "ALT", "WIN", "RCTRL", "RSHIFT", "ALTGR", "RWIN" }) do MODS[n] = 2^(i - 1) end
+
+local function diz(c, l)   -- nunca espera: quem nao le as respostas e desligado
+	if c.morto then return end
+	l = l .. "\n"
+	if c.s:send(l) ~= #l then c.morto = true end
+end
+local function situacao(c) diz(c, estado()) end
+local function limpa(c) c.k, c.m, c.b = {}, 0, 0 end
+local function presa(c) return #c.k > 0 or c.m ~= 0 or c.b ~= 0 end
+perda = function(real, marcas)
+	for c in pairs(clientes) do
+		if c.dentro and real then limpa(c); diz(c, "EVENT DROPPED") end
+	end
+	for _, r in ipairs(marcas) do if clientes[r.c] then diz(r.c, "SYNCED" .. r.t) end end
+end
+local function marcas()   -- responde aos SYNC que chegaram a frente da fila
+	while fim >= ini and fila[ini].d == 0 do
+		local r = fila[ini]; fila[ini] = nil; ini = ini + 1
+		if clientes[r.c] then diz(r.c, "SYNCED" .. r.t) end
+	end
+end
+local function relata(k, m)
+	local b = {}; for i = 1, 6 do b[i] = k[i] or 0 end
+	poe({ d = 1, s = string.char(m, 0, unpack(b)) })
+end
+local function acorde(t)   -- "CTRL+SHIFT+T" -> teclas, modificadores
+	local k, m = {}, 0
+	if t == "" or t:sub(-1) == "+" then return nil end
+	for n in (t .. "+"):gmatch("([^+]*)%+") do
+		local v = MODS[n]; local h = n:match("^#(%x%x)$")
+		local x = h and tonumber(h, 16) or TECLAS[n]
+		if x and x >= 224 and x <= 231 then v, x = 2^(x - 224), nil end
+		if v then if math.floor(m / v) % 2 == 0 then m = m + v end
+		elseif x and x >= 4 and x < 224 then k[#k + 1] = x
+		else return nil end
+	end
+	return k, m
+end
+local function une(a, b)
+	local o, tem = {}, {}
+	for _, l in ipairs({ a, b }) do for _, x in ipairs(l) do if not tem[x] then tem[x] = true; o[#o + 1] = x end end end
+	return o
+end
+local function inteiro(t, max)
+	if not t or not t:match("^[+-]?%d%d?%d?%d?%d?$") then return nil end
+	local n = tonumber((t:gsub("^%+", ""))); return math.abs(n) <= max and n or nil
+end
+local function mouse(c, x, y, w) poe({ d = 2, b = c.b, x = x, y = y, w = w }) end
+local CMD = {}
+CMD.KEYDOWN = function(c, a)
+	local k, m = acorde(a[1] or ""); if not k or a[2] then return "ARG", "expected KEY or KEY+KEY" end
+	k = une(c.k, k); if #k > 6 then return "TOOMANY", "at most 6 keys besides modifiers" end
+	c.k, c.m = k, bit.bor(c.m, m); relata(c.k, c.m)
+end
+CMD.KEYUP = function(c, a)
+	local k, m = acorde(a[1] or ""); if not k or a[2] then return "ARG", "expected KEY or KEY+KEY" end
+	local fora, o = {}, {}; for _, x in ipairs(k) do fora[x] = true end
+	for _, x in ipairs(c.k) do if not fora[x] then o[#o + 1] = x end end
+	c.k, c.m = o, bit.band(c.m, 255 - m); relata(c.k, c.m)
+end
+CMD.KEYTAP = function(c, a)
+	local k, m = acorde(a[1] or ""); if not k or a[2] then return "ARG", "expected KEY or KEY+KEY" end
+	k = une(c.k, k); if #k > 6 then return "TOOMANY", "at most 6 keys besides modifiers" end
+	relata(k, bit.bor(c.m, m)); relata(c.k, c.m)
+end
+CMD.MOVE = function(c, a)
+	local x, y = inteiro(a[1], 32767), inteiro(a[2], 32767)
+	if not x or not y or a[3] then return "ARG", "expected DX DY, each -32767..32767" end
+	mouse(c, x, y, 0)
+end
+CMD.SCROLL = function(c, a)
+	local w = inteiro(a[1], 1000); if not w or a[2] then return "ARG", "expected N, -1000..1000" end
+	mouse(c, 0, 0, w)
+end
+CMD.MOUSEDOWN = function(c, a)
+	local b = BOTOES[a[1] or ""]; if not b or a[2] then return "ARG", "expected LEFT, RIGHT or MIDDLE" end
+	c.b = bit.bor(c.b, b); mouse(c, 0, 0, 0)
+end
+CMD.MOUSEUP = function(c, a)
+	local b = BOTOES[a[1] or ""]; if not b or a[2] then return "ARG", "expected LEFT, RIGHT or MIDDLE" end
+	c.b = bit.band(c.b, 7 - b); mouse(c, 0, 0, 0)
+end
+CMD.CLICK = function(c, a)
+	local b, n = BOTOES[a[1] or ""], inteiro(a[2] or "1", 10)
+	if not b or not n or n < 1 or a[3] then return "ARG", "expected LEFT, RIGHT or MIDDLE, then 1..10" end
+	local antes = c.b
+	for _ = 1, n do
+		c.b = bit.bor(antes, b); mouse(c, 0, 0, 0); c.b = bit.band(antes, 7 - b); mouse(c, 0, 0, 0)
+	end
+end
+CMD.RELEASE = function(c, a)
+	if a[1] then return "ARG", "no arguments expected" end
+	limpa(c); solta_tudo()
+end
+local function comando(c, l)
+	c.n = c.n + 1
+	local a = {}; for p in l:gmatch("%S+") do a[#a + 1] = p end
+	local v = table.remove(a, 1); if not v then return true end
+	local resto = l:match("^%s*%S+(.-)%s*$")
+	if not c.dentro then
+		local k = (fs.readfile(CHAVE) or ""):gsub("%s", "")
+		if v == "AUTH" and #k >= 32 and a[1] and not a[2] and a[1]:lower() == hmac(k, c.nonce) then
+			c.dentro = true; limpa(c); diz(c, "OK"); situacao(c); return true
+		end
+		diz(c, "ERR " .. c.n .. " AUTH not signed in"); return false
+	end
+	if v == "PING" then diz(c, "PONG" .. resto)
+	elseif v == "STATUS" then situacao(c)
+	elseif v == "SYNC" then poe({ d = 0, c = c, t = resto }); marcas()
+	elseif v == "ENABLE" or v == "DISABLE" then
+		if not mudando and usb_ligado() ~= (v == "ENABLE") then muda_usb(v == "ENABLE") end
+		situacao(c)
+	elseif v == "QUIT" then return false
+	elseif not CMD[v] then diz(c, "ERR " .. c.n .. " UNKNOWN no such command")
+	elseif mudando or not usb_ligado() then diz(c, "ERR " .. c.n .. " OFF keyboard and mouse are off, send ENABLE")
+	else
+		for i = 1, #a do a[i] = a[i]:upper() end
+		local e, t = CMD[v](c, a); if e then diz(c, "ERR " .. c.n .. " " .. e .. " " .. t) end
+	end
+	return true
+end
+local function linhas(c)   -- fila cheia: para de ler, e o proprio TCP segura quem envia
+	while fim - ini < CHEIA do
+		local i = c.buf:find("\n", 1, true)
+		if not i then
+			if #c.buf > 1024 then diz(c, "ERR " .. (c.n + 1) .. " TOOLONG line over 1024 bytes"); return false end
+			return true
+		end
+		if i > 1025 then diz(c, "ERR " .. (c.n + 1) .. " TOOLONG line over 1024 bytes"); return false end
+		local l = c.buf:sub(1, i - 1):gsub("\r$", ""); c.buf = c.buf:sub(i + 1)
+		if not comando(c, l) then return false end
+	end
+	return true
+end
+local function recebe(c)
+	local d = c.s:recv(8192)
+	if not d or #d == 0 then return false end
+	c.buf, c.ult = c.buf .. d, agora()
+	return linhas(c)
+end
+
+-- ---------------------------------------------------------------- principal
+local uci = io.popen("uci -q get network.lan.ipaddr"); local ip = (uci:read("*l") or "192.168.80.1"):match("^[%d.]+"); uci:close()
+local ouve = nixio.socket("inet", "stream")
+ouve:setsockopt("socket", "reuseaddr", 1)
+while not ouve:bind(ip, PORTA) do nixio.nanosleep(2) end   -- espera a rede local subir
+assert(ouve:listen(8)); ouve:setblocking(false)
+nixio.signal(13, "ign")
+if usb_ligado() then solta_tudo() end   -- se o servico caiu com uma tecla apertada
+local function aceita()
+	local s = ouve:accept(); if not s then return end
+	local q = 0; for _ in pairs(clientes) do q = q + 1 end
+	if q >= MAX_CLIENTES then s:close(); return end
+	s:setblocking(false); s:setsockopt("tcp", "nodelay", 1)
+	local c = { s = s, buf = "", desde = agora(), ult = agora(), n = 0 }
+	clientes[c] = true
+	local f = io.open("/dev/urandom", "rb"); c.nonce = nixio.bin.hexlify(f:read(16)); f:close()
+	diz(c, "MIFI-HID 1 " .. c.nonce)
+end
+local antes, prox = estado(), 0
+while true do
+	marcas()
+	local P = { { fd = ouve, events = nixio.poll_flags("in") } }
+	if fim - ini < CHEIA then
+		for c in pairs(clientes) do P[#P + 1] = { fd = c.s, events = nixio.poll_flags("in"), c = c } end
+	end
+	local espera = 500
+	if fim >= ini then
+		local f = abre(fila[ini].d)
+		if f then P[#P + 1] = { fd = f, events = nixio.poll_flags("out"), usb = true }; espera = 100 else esvazia() end
+	end
+	local n = nixio.poll(P, espera)
+	if n and n > 0 then
+		for _, p in ipairs(P) do
+			if p.revents and p.revents ~= 0 then
+				if p.c then if clientes[p.c] and not recebe(p.c) then fecha(p.c) end
+				elseif p.usb then marcas(); if fim >= ini then escreve() end
+				else aceita() end
+			end
+		end
+	elseif fim >= ini then escreve() end
+	local t = agora()
+	local tique = t >= prox
+	local mudou = false
+	if tique then
+		prox = t + 0.5
+		if mudando then local pid = nixio.waitpid(mudando, "nohang"); if pid == mudando then mudando = nil end end
+		local e = estado(); mudou = e ~= antes; antes = e
+		if not usb_ligado() then fecha_usb() end
+	end
+	local fechar = {}
+	for c in pairs(clientes) do
+		local fora = c.morto
+		if not fora and fim - ini < CHEIA and c.buf:find("\n", 1, true) then   -- o que esperava a fila andar
+			c.ult = t; fora = not linhas(c)
+		end
+		if not fora and tique then
+			if not c.dentro then fora = t - c.desde > 5
+			else
+				if mudou then situacao(c) end
+				if #c.buf > 0 and fim - ini >= CHEIA then c.ult = t   -- parado por nossa causa
+				elseif presa(c) and t - c.ult > SILENCIO then limpa(c); solta_tudo(); diz(c, "EVENT RELEASED")
+				elseif t - c.ult > OCIOSO then fora = true end
+			end
+		end
+		if fora then fechar[#fechar + 1] = c end
+	end
+	for _, c in ipairs(fechar) do fecha(c) end
+end

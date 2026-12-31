@@ -1,0 +1,26 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Teclado e mouse USB pela rede. Sem a chave, o servico nao inicia e a porta fica fechada.
+START=98
+STOP=05
+USE_PROCD=1
+CHAVE=/etc/mifi/hid.key
+EXTRA_COMMANDS="chave"
+EXTRA_HELP="	chave	Mostra a chave de acesso; se ainda nao existe, cria e liga o servico"
+
+start_service() {
+	[ -s "$CHAVE" ] || return 0
+	procd_open_instance
+	procd_set_param command /usr/bin/lua /usr/sbin/mifi-hid
+	procd_set_param respawn
+	procd_set_param stderr 1
+	procd_close_instance
+}
+chave() {
+	if [ ! -s "$CHAVE" ]; then
+		mkdir -p "${CHAVE%/*}"
+		(umask 077; hexdump -n 16 -e '16/1 "%02x" "\n"' /dev/urandom > "$CHAVE")
+		start
+	fi
+	cat "$CHAVE"
+}

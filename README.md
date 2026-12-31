@@ -123,6 +123,10 @@ Ligado e ainda sem conta, o Tailscale ocupou uns 35 MB de memória. Desligado, n
 
 As telas usam dados inventados.
 
+## Teclado e mouse pela rede
+
+O modem pode virar um teclado e um mouse USB do computador onde está ligado, comandados por outro aparelho da rede local. O computador os reconhece assim que o modem inicia; o controle pela rede vem desligado, com a porta fechada. O protocolo, o cliente em Python e o que foi testado estão em [docs/mifi-hid.md](docs/mifi-hid.md).
+
 ## LEDs
 
 | LED | Lugar | Significado |
@@ -203,7 +207,7 @@ Você grava por sua conta e risco. O projeto não tem garantia.
 | `ferramentas/` | programa de gravação e bibliotecas, sem precisar instalar |
 | `codigo/` | painel, serviços, alterações no projeto base e script para recompilar |
 | `testes/` | modem simulado usado para testar o instalador |
-| `docs/` | imagens e [detalhes da placa](docs/hardware.md) |
+| `docs/` | imagens, [detalhes da placa](docs/hardware.md) e [teclado e mouse pela rede](docs/mifi-hid.md) |
 | `LICENSES/` | licenças de terceiros |
 
 Para recompilar: `./codigo/compilar.sh`, ou `./codigo/compilar.sh --vpn` (usa docker e, só neste caso, internet).

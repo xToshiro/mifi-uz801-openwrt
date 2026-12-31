@@ -1,0 +1,25 @@
+diff --git a/packages/uci-usb-gadget/files/usb-gadget.sh b/packages/uci-usb-gadget/files/usb-gadget.sh
+--- a/packages/uci-usb-gadget/files/usb-gadget.sh
++++ b/packages/uci-usb-gadget/files/usb-gadget.sh
+@@ -620,6 +620,10 @@ setup_gadget() {
+     local has_wakeup=0
+     
+     # Setup enabled functions in order
++    if [ -x /usr/libexec/mifi-hid-usb ]; then
++        config_string="${config_string}$(/usr/libexec/mifi-hid-usb funcoes antes)"
++    fi
++
+     # RNDIS must be first for Windows compatibility
+     if [ "$CFG_RNDIS" = "1" ]; then
+         config_string="${config_string}$(setup_rndis)"
+@@ -644,6 +648,10 @@ setup_gadget() {
+         config_string="${config_string}$(setup_ums)"
+     fi
+     
++    if [ -x /usr/libexec/mifi-hid-usb ]; then
++        config_string="${config_string}$(/usr/libexec/mifi-hid-usb funcoes depois)"
++    fi
++
+     # Check if any function was enabled
+     if [ -z "$config_string" ]; then
+         log "WARNING: No USB functions enabled"

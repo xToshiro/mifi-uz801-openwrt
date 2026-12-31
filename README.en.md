@@ -136,6 +136,10 @@ Turned on and not logged in, Tailscale used about 35 MB of memory. Turned off, i
 
 The screenshots use made-up data.
 
+## Keyboard and mouse over the network
+
+The modem can act as a USB keyboard and mouse for the computer it is plugged into, driven by another device on the local network. The computer detects them as soon as the modem starts; control over the network starts off, with its port closed. The protocol, the Python client and what has been tested are in [docs/mifi-hid.en.md](docs/mifi-hid.en.md).
+
 ## LEDs
 
 | LED | Place | Meaning |
@@ -216,7 +220,7 @@ You flash it at your own risk. The project comes with no warranty.
 | `ferramentas/` | flashing program and libraries, nothing to install |
 | `codigo/` | panel, services, changes to the base project and the rebuild script |
 | `testes/` | simulated modem used to test the installer |
-| `docs/` | images and [board details](docs/hardware.md) (in Portuguese) |
+| `docs/` | images, [board details](docs/hardware.md) (in Portuguese) and [keyboard and mouse over the network](docs/mifi-hid.en.md) |
 | `LICENSES/` | third-party licenses |
 
 To rebuild: `./codigo/compilar.sh`, or `./codigo/compilar.sh --vpn` (uses docker and, only in this case, the internet).

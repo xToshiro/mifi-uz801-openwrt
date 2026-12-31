@@ -19,8 +19,10 @@ if [ ! -d "$DEST/.git" ]; then
 	git -C "$DEST" apply "$AQUI/patches/0001-uz801-v3.patch"
 fi
 # Servico desligado (LEDs antigos, Tailscale) segue desligado ao trocar de imagem.
-AJUSTE=$AQUI/patches/0002-servicos-desligados.patch
-git -C "$DEST" apply -R --check "$AJUSTE" 2>/dev/null || git -C "$DEST" apply "$AJUSTE"
+# Teclado e mouse USB: entram na porta quando o modem inicia.
+for AJUSTE in "$AQUI"/patches/0002-servicos-desligados.patch "$AQUI"/patches/0003-teclado-e-mouse-usb.patch; do
+	git -C "$DEST" apply -R --check "$AJUSTE" 2>/dev/null || git -C "$DEST" apply "$AJUSTE"
+done
 rm -rf "${DEST:?}/packages/mifi-uz801"
 cp -a "$AQUI/pacote/mifi-uz801" "$DEST/packages/"
 PLACA=uz801
