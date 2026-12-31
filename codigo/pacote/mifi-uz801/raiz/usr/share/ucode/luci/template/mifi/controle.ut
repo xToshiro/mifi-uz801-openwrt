@@ -1,0 +1,107 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later -#}
+{% system('/etc/init.d/mifi-hid pagina >/dev/null 2>&1');   /* so chega aqui quem entrou no painel */
+http.prepare_content('text/html; charset=UTF-8'); http.header('Cache-Control', 'no-store'); -%}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Controle</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="darkreader-lock">
+<link rel="icon" href="/luci-static/mifi/logo.svg" sizes="any">
+<link rel="stylesheet" href="/luci-static/mifi/controle.css?v=1">
+</head>
+<body data-sessao="{{ ctx.authsession }}" data-tela="espera" data-senha="{{ dispatcher.build_url('admin/system/admin') }}">
+<svg hidden>
+	<symbol id="i-volta" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+	<symbol id="i-ajuste" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></symbol>
+	<symbol id="i-teclado" viewBox="0 0 24 24"><rect x="2.500" y="5.500" width="19" height="13" rx="2.500"/><path d="M6.500 9.500h.01M10.200 9.500h.01M13.800 9.500h.01M17.500 9.500h.01M8 14.500h8"/></symbol>
+	<symbol id="i-fecha" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+	<symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 6v5a3 3 0 0 1-3 3H5M9 10l-4 4 4 4"/></symbol>
+	<symbol id="i-seta" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+</svg>
+
+<header>
+	<a class="icone" href="{{ dispatcher.build_url('admin') }}" aria-label="Voltar ao painel"><svg aria-hidden="true"><use href="#i-volta"/></svg></a>
+	<div class="titulo">
+		<h1>Controle</h1>
+		<p id="situacao" role="status">Conectando ao modem</p>
+	</div>
+	<button type="button" class="icone" id="abre-ajustes" aria-label="Ajustes"><svg aria-hidden="true"><use href="#i-ajuste"/></svg></button>
+</header>
+
+<main>
+	<section id="aviso" aria-live="polite">
+		<h2 id="aviso-titulo">Conectando ao modem</h2>
+		<p id="aviso-texto">Um instante.</p>
+		<button type="button" class="cheio" id="aviso-botao" hidden></button>
+	</section>
+
+	<section id="uso" aria-label="Mouse e teclado">
+		<div id="pad" role="application" aria-label="Área do mouse. Arraste para mover, toque para clicar.">
+			<ul id="dica">
+				<li><b>Arraste</b> para mover</li>
+				<li><b>Toque</b> para clicar</li>
+				<li><b>Dois dedos</b> para rolar, ou um toque para o botão direito</li>
+				<li><b>Toque e arraste</b> para segurar e mover</li>
+			</ul>
+			<div id="rolagem" aria-hidden="true"></div>
+		</div>
+		<div id="botoes">
+			<button type="button" data-botao="1">Esquerdo</button>
+			<button type="button" data-botao="2">Direito</button>
+		</div>
+		<div id="teclas" hidden>
+			<div class="texto">
+				<label for="texto">Digite aqui, vai direto para o computador</label>
+				<textarea id="texto" rows="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="enter"></textarea>
+				<button type="button" data-tecla="40" aria-label="Enter"><svg aria-hidden="true"><use href="#i-enter"/></svg></button>
+			</div>
+			<div class="fila" id="mods">
+				<button type="button" data-tecla="41">Esc</button>
+				<button type="button" data-tecla="43">Tab</button>
+				<button type="button" data-mod="1" aria-pressed="false">Ctrl</button>
+				<button type="button" data-mod="4" aria-pressed="false">Alt</button>
+				<button type="button" data-mod="2" aria-pressed="false">Shift</button>
+				<button type="button" data-mod="8" aria-pressed="false">Win</button>
+			</div>
+			<div class="fila" id="setas">
+				<button type="button" data-tecla="80" aria-label="Seta para a esquerda"><svg aria-hidden="true" style="rotate:-90deg"><use href="#i-seta"/></svg></button>
+				<button type="button" data-tecla="82" aria-label="Seta para cima"><svg aria-hidden="true"><use href="#i-seta"/></svg></button>
+				<button type="button" data-tecla="81" aria-label="Seta para baixo"><svg aria-hidden="true" style="rotate:180deg"><use href="#i-seta"/></svg></button>
+				<button type="button" data-tecla="79" aria-label="Seta para a direita"><svg aria-hidden="true" style="rotate:90deg"><use href="#i-seta"/></svg></button>
+				<button type="button" data-tecla="76">Del</button>
+				<button type="button" id="abre-f" aria-expanded="false" aria-controls="efes">F1–12</button>
+			</div>
+			<div class="fila" id="efes" hidden></div>
+		</div>
+		<button type="button" id="abre-teclado" aria-expanded="false" aria-controls="teclas"><svg aria-hidden="true"><use href="#i-teclado"/></svg><span>Teclado</span></button>
+	</section>
+</main>
+
+<p id="recado" role="alert"></p>
+
+<dialog id="ajustes" aria-labelledby="ajustes-titulo">
+	<form method="dialog">
+		<div class="topo">
+			<h2 id="ajustes-titulo">Ajustes</h2>
+			<button class="icone" aria-label="Fechar"><svg aria-hidden="true"><use href="#i-fecha"/></svg></button>
+		</div>
+		<fieldset>
+			<legend>Teclado configurado no computador</legend>
+			<label><input type="radio" name="mapa" value="us"> Inglês (EUA)</label>
+			<label><input type="radio" name="mapa" value="br"> Português (Brasil ABNT2)</label>
+			<p>Se os símbolos saírem trocados, mude aqui. Acentos só funcionam no ABNT2.</p>
+		</fieldset>
+		<div class="campo">
+			<label for="veloz">Velocidade do mouse</label>
+			<input type="range" id="veloz" min="0.5" max="3" step="0.25">
+		</div>
+		<label class="campo linha"><input type="checkbox" id="natural"> A página acompanha os dedos ao rolar</label>
+		<button type="button" id="desliga">Desligar teclado e mouse</button>
+	</form>
+</dialog>
+<script src="/luci-static/mifi/controle.js?v=1"></script>
+</body>
+</html>

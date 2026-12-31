@@ -1,0 +1,13 @@
+{
+	"admin/controle": {
+		"title": "Controle",
+		"order": 90,
+		"action": {
+			"type": "template",
+			"path": "mifi/controle"
+		},
+		"depends": {
+			"acl": [ "mifi-controle" ]
+		}
+	}
+}

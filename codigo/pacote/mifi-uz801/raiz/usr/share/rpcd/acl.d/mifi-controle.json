@@ -1,0 +1,10 @@
+{
+	"mifi-controle": {
+		"description": "Usar o modem como teclado e mouse do computador",
+		"write": {
+			"ubus": {
+				"session": [ "access" ]
+			}
+		}
+	}
+}

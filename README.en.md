@@ -136,6 +136,26 @@ Turned on and not logged in, Tailscale used about 35 MB of memory. Turned off, i
 
 The screenshots use made-up data.
 
+## Phone as a keyboard and mouse
+
+Connect the phone to the modem's Wi-Fi, open the panel and choose **Controle** (control) in the menu. The phone becomes the touchpad and keyboard of the computer the modem is plugged into, with nothing to install on either one. The page is in Portuguese.
+
+| | |
+|---|---|
+| ![Touchpad](docs/imagens/tela-controle.jpg) | ![Keyboard](docs/imagens/tela-controle-teclado.jpg) |
+
+- The computer detects the keyboard and mouse by itself when the modem starts. They can be turned off under Ajustes (settings) until the modem restarts. For UEFI BIOS screens, see [the `bios` option](docs/mifi-hid.en.md#turning-it-on-and-off).
+- Under Ajustes (settings), choose the layout configured on the computer: US English or Brazilian ABNT2. Accents only work on ABNT2.
+- Whoever has the panel password controls the computer. Without a panel password, the page does not work.
+- Open the panel with `http://`; with `https://` the page says so and does not connect.
+- Port 8088 only opens after someone signs in to the panel and opens the page, and closes when the modem restarts.
+
+Tested with a real phone on a modem with an HMUF02-V05 board, plugged into a Linux computer. Not tested on a UZ801 V3.0 or V2.1, nor with Windows or macOS.
+
+## Keyboard and mouse over the network
+
+The same service also takes commands from programs, over TCP. It starts off, with its port closed. The protocol, the Python client and what has been tested are in [docs/mifi-hid.en.md](docs/mifi-hid.en.md).
+
 ## LEDs
 
 | LED | Place | Meaning |
@@ -216,7 +236,7 @@ You flash it at your own risk. The project comes with no warranty.
 | `ferramentas/` | flashing program and libraries, nothing to install |
 | `codigo/` | panel, services, changes to the base project and the rebuild script |
 | `testes/` | simulated modem used to test the installer |
-| `docs/` | images and [board details](docs/hardware.md) (in Portuguese) |
+| `docs/` | images, [board details](docs/hardware.md) (in Portuguese) and [keyboard and mouse over the network](docs/mifi-hid.en.md) |
 | `LICENSES/` | third-party licenses |
 
 To rebuild: `./codigo/compilar.sh`, or `./codigo/compilar.sh --vpn` (uses docker and, only in this case, the internet).

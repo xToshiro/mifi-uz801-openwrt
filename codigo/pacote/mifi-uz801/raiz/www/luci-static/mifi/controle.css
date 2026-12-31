@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Pagina Controle: as mesmas cores do tema MiFi. */
+:root{color-scheme:light dark;--fonte:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--ground:#f3f4f7;--card:#fff;--ink:#14161c;--soft:#5b6170;--line:#dfe2ea;--borda:#868d9c;--blue:#2450f5;--sobre-azul:#fff;--tint:#e6ebff;--good:#12935a;--bad:#d3322d;--pad:#e6ebff;--onda:#2450f5;
+--raio:14px;--raio-p:10px;--vao:8px}
+@media(prefers-color-scheme:dark){:root{--ground:#111216;--card:#1b1d23;--ink:#f1f2f5;--soft:#a2a8b6;--line:#2e313a;--borda:#737a8a;--blue:#8aa2ff;--sobre-azul:#10131f;--tint:#252c4a;--good:#45cf8d;--bad:#ff7a72;--pad:#1c2138;--onda:#8aa2ff}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{height:100%;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--ground);color:var(--ink);font:16px/1.5 var(--fonte);
+padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-tap-highlight-color:transparent}
+h1,h2,p{margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+.icone{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:var(--raio-p);background:none;color:var(--ink)}
+.icone:hover{background:var(--line)}
+
+header{flex:none;display:flex;align-items:center;gap:4px;padding:6px 8px}
+.titulo{flex:1;min-width:0}
+h1{font-size:18px;line-height:1.25;font-weight:700}
+#situacao{display:flex;align-items:center;gap:6px;color:var(--soft);font-size:14px;line-height:1.3}
+#situacao::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--borda)}
+[data-sinal=ok] #situacao::before{background:var(--good)}
+[data-sinal=ruim] #situacao::before{background:var(--bad)}
+
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:4px 12px 12px;width:100%;max-width:900px;margin:0 auto}
+#aviso{margin:auto 0;padding:12px;display:grid;justify-items:start;gap:12px;max-width:34rem}
+#aviso h2{font-size:28px;line-height:1.15;letter-spacing:-.02em;text-wrap:balance}
+#aviso p{color:var(--soft);text-wrap:pretty}
+.cheio{min-height:52px;margin-top:12px;padding:0 22px;border:0;border-radius:var(--raio-p);background:var(--blue);color:var(--sobre-azul);font-weight:600;font-size:17px}
+.cheio:active{opacity:.85}
+.cheio:disabled{opacity:.6;cursor:default}
+#uso{display:none;flex:1;min-height:0;flex-direction:column;gap:var(--vao)}
+[data-tela=uso] #uso{display:flex}
+[data-tela=uso] #aviso{display:none}
+
+/* area do mouse: a onda sai do dedo, como as ondas da tela de login */
+#pad{position:relative;flex:1;min-height:72px;overflow:hidden;border-radius:var(--raio);background:var(--pad);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:crosshair}
+#pad.segura{box-shadow:inset 0 0 0 3px var(--blue)}
+#dica{position:absolute;left:20px;right:64px;top:18px;margin:0;padding:0;list-style:none;display:grid;gap:6px;color:var(--soft);font-size:15px;line-height:1.35;pointer-events:none;transition:opacity .25s}
+#dica b{color:var(--ink);font-weight:600}
+#pad.usado #dica{opacity:0}
+.onda{position:absolute;width:120px;height:120px;margin:-60px;border-radius:50%;background:var(--onda);opacity:0;pointer-events:none;animation:onda .45s cubic-bezier(.16,1,.3,1)}
+@keyframes onda{from{opacity:.34;transform:scale(.15)}to{opacity:0;transform:scale(1)}}
+#rolagem{position:absolute;right:0;top:0;bottom:0;width:44px;touch-action:none;cursor:ns-resize}
+#rolagem::after{content:"";position:absolute;right:19px;top:20px;bottom:20px;width:6px;border-radius:3px;background:var(--blue);opacity:.28}
+#rolagem.ativa::after{opacity:.8}
+
+#botoes{flex:none;display:grid;grid-template-columns:1.6fr 1fr;gap:var(--vao)}
+#botoes button{min-height:64px;touch-action:none}
+#botoes button,.fila button,.texto button,#abre-teclado{border:1px solid var(--line);border-radius:var(--raio-p);background:var(--card);font-weight:600;font-size:15px;padding:0}
+#botoes button.baixo,.fila button:active,.texto button:active,[aria-pressed=true],#abre-teclado:active{background:var(--blue)!important;border-color:var(--blue)!important;color:var(--sobre-azul)}
+#abre-teclado{flex:none;min-height:48px;display:flex;align-items:center;justify-content:center;gap:10px}
+
+#teclas{flex:none;display:grid;gap:6px}
+.texto{display:grid;grid-template-columns:minmax(0,1fr) 56px;gap:4px 6px}
+.texto label{grid-column:1/-1;color:var(--soft);font-size:14px;line-height:1.3}
+#texto{display:block;width:100%;height:46px;padding:10px 12px;resize:none;overflow:hidden;white-space:nowrap;border:1px solid var(--borda);border-radius:var(--raio-p);background:var(--card);font-size:16px;line-height:24px;caret-color:var(--blue)}
+.texto button{display:grid;place-items:center}
+.fila{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.fila button{min-height:44px;display:grid;place-items:center;font-size:14px}
+#abre-f{white-space:nowrap}@media(max-width:350px){#abre-f{font-size:12px}}
+.fila svg{width:20px;height:20px}
+[data-teclado] #botoes{display:none}
+
+#recado{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 62px);margin:auto;max-width:30rem;padding:12px 16px;border-radius:var(--raio-p);background:var(--ink);color:var(--ground);font-size:15px;line-height:1.4;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;pointer-events:none}
+#recado.visivel{opacity:1;visibility:visible}
+
+dialog{width:min(26rem,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:12px 16px 20px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgb(10 12 20/.5)}
+dialog form{display:grid;gap:20px}
+.topo{display:flex;align-items:center;justify-content:space-between}
+.topo .icone{margin-right:-8px}
+dialog h2{font-size:20px;line-height:1.25}
+fieldset{margin:0;padding:0;border:0;min-width:0}
+legend,.campo label{padding:0;font-weight:600}
+fieldset label,.linha{display:flex;align-items:center;gap:12px;min-height:44px}
+fieldset p{color:var(--soft);font-size:14px;line-height:1.45}
+input[type=radio],input[type=checkbox]{flex:none;width:20px;height:20px;margin:0;accent-color:var(--blue)}
+input[type=range]{display:block;width:100%;height:44px;margin:0;accent-color:var(--blue)}
+#desliga{min-height:48px;border:1px solid var(--bad);border-radius:var(--raio-p);background:none;color:var(--bad);font-weight:600}
+
+/* celular deitado: os botoes vao para o lado do polegar */
+@media(orientation:landscape) and (max-height:520px){
+header{padding:2px 8px}
+#uso{display:none}
+[data-tela=uso]:not([data-teclado]) #uso{display:grid;grid-template-columns:minmax(0,1fr) 148px;grid-template-rows:1fr 48px}
+[data-tela=uso]:not([data-teclado]) #pad{grid-row:1/3}
+#botoes{grid-template-columns:1fr;grid-template-rows:1.6fr 1fr}
+[data-teclado] .texto label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+}
+/* celular em pe com o teclado do aparelho aberto: sobra pouca altura */
+@media(max-height:430px){[data-teclado] #dica{display:none}[data-teclado] header{padding:0 8px}[data-teclado] .texto label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}[data-teclado] #abre-teclado{min-height:44px}[data-teclado] main{padding-bottom:6px}}
+@media(prefers-reduced-motion:reduce){.onda{animation:none;display:none}#dica,#recado{transition:none}}
